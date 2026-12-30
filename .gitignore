@@ -1,0 +1,11 @@
+# personal settings: never commit
+config.yaml
+
+.venv/
+__pycache__/
+.pytest_cache/
+build/
+cdk.out/
+cdk.context.json
+
+CLAUDE.md

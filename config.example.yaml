@@ -1,0 +1,38 @@
+# Copy to config.yaml (gitignored) and edit. Redeploy after changing it.
+
+email:
+  sender: you@example.com      # both addresses must be verified in SES
+  recipient: you@example.com
+  send_time: "08:00"           # 24-hour, Los Angeles time
+  max_jobs: 5
+  max_per_company: 2           # stops one company filling the whole email
+
+tune:
+  # What decides the order: closest first, then preferred roles, then newest.
+  home: ""                     # e.g. "Austin, TX"; blank ignores distance
+  nearby_miles: 50             # straight-line miles, so driving is longer
+  max_miles: 300               # then the rest of your state and remote, then everywhere
+  prefer: []                   # roles to show first, e.g. [devops]
+
+  # What gets in. Built-in roles: software, backend, frontend, fullstack, mobile,
+  # ml, data, devops, security, embedded, qa, product, quant, hardware
+  roles: [software, backend, frontend, fullstack, ml]
+  levels: [entry]              # intern, entry, mid, senior, lead; unstated is kept
+
+preferences:
+  # Your own words. Each is matched as a phrase in the job title.
+  keywords: []                 # e.g. ["forward deployed", "game developer"]
+
+  # A job is dropped if its title has any of these as a whole word.
+  excluded_title_words: []     # e.g. [apprentice]
+
+  # "US", a state ("CA") or a city ("Seattle, WA"). Empty means anywhere.
+  # "LA" means Los Angeles; for the state, write "Louisiana".
+  locations: [US]
+  remote: include              # include, only or exclude
+
+  max_age_days: 14
+  degree: bachelor             # associate, bachelor, master or phd
+  graduation_year: null        # e.g. 2026; flags titles naming another year
+  needs_sponsorship: false     # true drops jobs that say they do not sponsor
+  muted_companies: []

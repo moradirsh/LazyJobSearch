@@ -1,0 +1,7 @@
+# Local tools only. The Lambda itself needs nothing beyond the standard
+# library and boto3, which AWS already provides in the Python runtime.
+pyyaml
+boto3
+pytest
+aws-cdk-lib>=2.200,<3
+constructs>=10,<11
