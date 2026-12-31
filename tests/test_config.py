@@ -5,7 +5,7 @@ from config import ConfigError
 
 @pytest.mark.parametrize("prefs", [
     {"roles": ["wizard"]}, {"roles": [], "keywords": []}, {"remote": "maybe"},
-    {"degree": "none"}, {"max_age_days": 0}, {"locations": ["Somewhere"]},
+    {"degree": "none"}, {"max_age_days": 0}, {"max_posting_age_days": 0}, {"locations": ["Somewhere"]},
     {"levels": ["boss"]}, {"levels": []}, {"home": "Nowhereville, TX"}, {"home": "CA"},
     {"nearby_miles": 400},
 ])

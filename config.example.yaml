@@ -31,7 +31,8 @@ preferences:
   locations: [US]
   remote: include              # include, only or exclude
 
-  max_age_days: 14
+  max_age_days: 14             # days since it was added to the source list
+  max_posting_age_days: 21     # days since the company posted it, when that is known
   degree: bachelor             # associate, bachelor, master or phd
   graduation_year: null        # e.g. 2026; flags titles naming another year
   needs_sponsorship: false     # true drops jobs that say they do not sponsor

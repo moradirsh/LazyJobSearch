@@ -11,7 +11,8 @@ Emails me up to 5 new grad tech jobs a day that match my preferences. I review a
 1. **Fetch** the [SimplifyJobs new grad list](https://github.com/SimplifyJobs/New-Grad-Positions).
 2. **Filter** with plain rules. A job is dropped only if it clearly fails one. Missing details are noted in the email.
 3. **Rank** what is left: closest to home first, then preferred roles, then newest. Skip jobs already sent and limit each company.
-4. **Send**, saving each job before and after so a crash can never cause a repeat.
+4. **Check the date** on the job's own page, following its robots.txt. Jobs posted too long ago are dropped; if there is no date, the job is kept and marked unknown.
+5. **Send**, saving each job before and after so a crash can never cause a repeat.
 
 An alarm emails me if a run fails, or if nothing has run for 26 hours.
 

@@ -1,7 +1,7 @@
 """The one job shape every other module uses."""
 import hashlib
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 
 @dataclass
@@ -11,13 +11,14 @@ class Job:
     title: str
     locations: list[str]
     url: str
-    date_posted: datetime
+    date_posted: datetime  # when it was added to the source list
     source: str
     active: bool
     degrees: list[str] = field(default_factory=list)
     sponsorship: str = ""
     matched: list[str] = field(default_factory=list)  # why it passed
     notes: list[str] = field(default_factory=list)  # what is unknown
+    original_date: date | None = None  # when the company posted it, if known
     miles: int | None = None  # from home to the closest office
 
     @property

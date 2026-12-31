@@ -32,7 +32,7 @@ class JobDigestStack(Stack):
             handler="main.handler",
             code=lambda_.Code.from_asset(package),
             memory_size=512,  # the listings file is about 12 MB of JSON
-            timeout=Duration.minutes(2),
+            timeout=Duration.minutes(3),  # page checks alone may use 75 seconds
             retry_attempts=0,  # the code retries the download; the alarm covers the rest
             environment={"TABLE_NAME": table.table_name},
             log_group=logs.LogGroup(

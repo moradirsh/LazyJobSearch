@@ -39,6 +39,7 @@ class Config:
     locations: list[Place]
     remote: str
     max_age_days: int
+    max_posting_age_days: int
     degree: str
     graduation_year: int | None
     needs_sponsorship: bool
@@ -84,6 +85,7 @@ def parse(raw: dict) -> Config:
             locations=[parse_wanted(str(x)) for x in prefs["locations"] or []],
             remote=prefs["remote"],
             max_age_days=int(prefs["max_age_days"]),
+            max_posting_age_days=int(prefs["max_posting_age_days"]),
             degree=prefs["degree"],
             graduation_year=prefs["graduation_year"],
             needs_sponsorship=bool(prefs["needs_sponsorship"]),
@@ -111,8 +113,9 @@ def parse(raw: dict) -> Config:
         raise ConfigError("remote must be include, only or exclude")
     if config.degree not in DEGREES:
         raise ConfigError(f"degree must be one of {list(DEGREES)}")
-    if min(config.max_jobs, config.max_per_company, config.max_age_days) < 1:
-        raise ConfigError("max_jobs, max_per_company and max_age_days must be 1 or more")
+    if min(config.max_jobs, config.max_per_company, config.max_age_days,
+           config.max_posting_age_days) < 1:
+        raise ConfigError("the max_ settings for jobs and days must be 1 or more")
     return config
 
 

@@ -12,7 +12,8 @@ from pathlib import Path
 
 import config
 from fetch import simplify
-from filtering.ranking import pick
+from fetch.job_page import PostingDates
+from filtering.ranking import fresh, pick
 from filtering.rules import apply_rules
 from models import Job
 from notify import render
@@ -20,11 +21,22 @@ from notify import render
 log = logging.getLogger("job_digest")
 
 
-def choose(jobs: list[Job], seen: set[str], cfg: config.Config, now: datetime) -> list[Job]:
+def choose(jobs: list[Job], seen: set[str], cfg: config.Config, now: datetime,
+           find_date) -> list[Job]:
     kept, removed = apply_rules(jobs, cfg, now)
-    picked = pick(kept, seen, cfg)
+    stale = []
+
+    def is_fresh(job: Job) -> bool:
+        if fresh(job, cfg, now.date(), find_date):
+            return True
+        stale.append(f"{job.title} at {job.company} ({job.original_date})")
+        return False
+
+    picked = pick(kept, seen, cfg, is_fresh)
     log.info("listings=%d passed=%d picked=%d removed=%s",
              len(jobs), len(kept), len(picked), dict(removed))
+    log.info("real posting date known for %d of %d picked; dropped as too old: %s",
+             sum(job.original_date is not None for job in picked), len(picked), stale)
     return picked
 
 
@@ -59,7 +71,8 @@ def handler(event, context):
     store = JobStore(boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"]))
     client = ses.make_client()
 
-    picked = choose(simplify.fetch(), store.seen(), cfg, now)
+    picked = choose(simplify.fetch(), store.seen(), cfg, now,
+                    PostingDates(now.date()).lookup)
     sent = deliver(
         picked, store,
         lambda *message: ses.send(client, cfg.sender, cfg.recipient, *message), now)
@@ -69,7 +82,7 @@ def handler(event, context):
 def dry_run() -> None:
     parser = argparse.ArgumentParser(description="Print today's email without sending it.")
     parser.add_argument("--config", type=Path, default=Path("config.yaml"))
-    parser.add_argument("--file", type=Path, help="use a saved listings file, not the network")
+    parser.add_argument("--file", type=Path, help="use a saved listings file and skip all network checks")
     args = parser.parse_args()
 
     sys.stdout.reconfigure(encoding="utf-8")
@@ -77,7 +90,8 @@ def dry_run() -> None:
     cfg = config.load(args.config)
     now = datetime.now(timezone.utc)
     jobs = simplify.parse(args.file.read_bytes()) if args.file else simplify.fetch()
-    picked = choose(jobs, set(), cfg, now)
+    find_date = (lambda url: None) if args.file else PostingDates(now.date()).lookup
+    picked = choose(jobs, set(), cfg, now, find_date)
     print("\n--- DRY RUN: nothing sent, past emails not checked ---")
     if picked:
         print(f"Subject: {render.subject(picked)}\n\n{render.text(picked, now)}")

@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from botocore.exceptions import ClientError
 
@@ -80,9 +82,16 @@ def test_email_contents(make_job):
     job = make_job(title="<b>Engineer</b>", url='https://example.com/"x')
     job.matched, job.notes = ["software role"], ["Degree requirement not listed"]
     text = render.text([job], NOW)
-    for expected in (job.company, "Seattle, WA", "1 day ago", "software role",
+    for expected in (job.company, "Seattle, WA", "Added to list 1 day ago, original posting date unknown", "software role",
                      "Degree requirement not listed", job.url):
         assert expected in text
+    assert "Application:" not in text
+    job.original_date = date(2025, 12, 23)
+    job.url = "https://acme.wd1.myworkdayjobs.com/job/1"
+    text = render.text([job], NOW)
+    assert "Posted 9 days ago" in text and "Added to list" not in text
+    assert "Application: Workday, usually long (account needed)" in text
+    job.url = 'https://example.com/"x'
     job.miles = 0
     assert "Seattle, WA (in your area)" in render.text([job], NOW)
     job.miles = 43
