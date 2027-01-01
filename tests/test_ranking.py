@@ -70,3 +70,23 @@ def test_skips_seen_ids_and_reposts(make_job, make_config):
     assert order([old], make_config(), {"old"}) == []
     assert order([repost], make_config(), {old.fingerprint}) == []
     assert len(order([old, repost], make_config())) == 1
+
+
+def test_far_jobs_are_limited_instead_of_filling_the_email(make_job, make_config):
+    jobs = [make_job(f"far{n}", days_old=n, locations=["NYC"]) for n in range(1, 5)]
+    jobs += [make_job("near", days_old=9, locations=["Austin, TX"]),
+             make_job("remote", days_old=9, locations=["Remote in USA"])]
+    cfg = make_config(home="Austin, TX", max_far_jobs=2)
+    assert order(jobs, cfg) == ["near", "remote", "far1", "far2"]
+    assert order(jobs, make_config(home="Austin, TX", max_far_jobs=0)) == ["near", "remote"]
+
+
+def test_far_limit_needs_a_home(make_job, make_config):
+    jobs = [make_job(str(n), locations=["NYC"]) for n in range(4)]
+    assert len(order(jobs, make_config(max_far_jobs=0))) == 4
+
+
+def test_a_stale_far_job_does_not_use_up_the_limit(make_job, make_config):
+    jobs = [make_job(str(n), days_old=n, locations=["NYC"]) for n in (1, 2, 3)]
+    cfg = make_config(home="Austin, TX", max_far_jobs=1)
+    assert [j.job_id for j in pick(jobs, set(), cfg, lambda job: job.job_id != "1")] == ["2"]

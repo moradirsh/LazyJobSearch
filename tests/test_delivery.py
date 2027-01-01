@@ -1,3 +1,6 @@
+import copy
+import re
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -5,8 +8,11 @@ from botocore.exceptions import ClientError
 
 from conftest import NOW
 from main import deliver
+from models import Review
 from notify import render, ses
 from storage.jobs import JobStore
+
+URL = "https://page.example/"
 
 
 class FakeTable:
@@ -15,17 +21,35 @@ class FakeTable:
     def __init__(self):
         self.rows = {}
 
-    def put_item(self, Item, ConditionExpression):
-        if Item["job_id"] in self.rows:
+    def get_item(self, Key, **_):
+        row = self.rows.get(Key["job_id"])
+        return {"Item": copy.deepcopy(row)} if row else {}
+
+    def put_item(self, Item, **_):
+        if self.rows.get(Item["job_id"], {"status": "reviewed"})["status"] != "reviewed":
             raise ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "PutItem")
         self.rows[Item["job_id"]] = Item
 
-    def update_item(self, Key, ExpressionAttributeValues, **_):
-        self.rows[Key["job_id"]] |= {"status": ExpressionAttributeValues[":sent"],
-                                     "emailed_at": ExpressionAttributeValues[":now"]}
+    def update_item(self, Key, UpdateExpression, ExpressionAttributeValues=None,
+                    ExpressionAttributeNames=None, **_):
+        row = self.rows.setdefault(Key["job_id"], dict(Key))
 
-    def delete_item(self, Key):
-        del self.rows[Key["job_id"]]
+        def find(path):
+            *parents, last = [(ExpressionAttributeNames or {}).get(p, p) for p in path.split(".")]
+            spot = row
+            for name in parents:
+                spot = spot[name]
+            return spot, last
+
+        if UpdateExpression.startswith("REMOVE "):
+            spot, name = find(UpdateExpression.removeprefix("REMOVE "))
+            spot.pop(name, None)
+        for path, default, value in re.findall(
+                r"([#\w.]+) = (?:if_not_exists\([^,]+, (:\w+)\)|(:\w+))", UpdateExpression):
+            spot, name = find(path)
+            if value or name not in spot:
+                spot[name] = copy.deepcopy(ExpressionAttributeValues[value or default])
+        return {"Attributes": row}
 
     def scan(self, ExclusiveStartKey=0, **_):
         rows = list(self.rows.values())
@@ -35,66 +59,100 @@ class FakeTable:
         return page
 
 
-class FakeSes:
-    def __init__(self, status):
-        self.status = status
-
-    def send_email(self, **_):
-        raise ClientError({"Error": {"Code": "X"},
-                           "ResponseMetadata": {"HTTPStatusCode": self.status}}, "SendEmail")
-
-
 def test_sent_jobs_are_recorded_and_never_sent_twice(make_job):
     table, sent = FakeTable(), []
     store, jobs = JobStore(table), [make_job("1"), make_job("2")]
-    assert deliver(jobs, store, lambda *m: sent.append(m), NOW) == 2
-    assert deliver(jobs, store, lambda *m: sent.append(m), NOW) == 0
-    assert len(sent) == 1
-    assert all(r["status"] == "sent" and r["emailed_at"] for r in table.rows.values())
-    assert store.seen() == {"1", "2", jobs[0].fingerprint, jobs[1].fingerprint}
+
+    def run():
+        return deliver(jobs[:1], jobs[1:], store, lambda *m: sent.append(m), URL, NOW)
+
+    assert (run(), run()) == (1, 0)
+    [(subject, text, html)] = sent
+    link = f"{URL}?code={table.rows['page']['code']}"
+    assert subject == "1 new job for you" and link in text and link in html
+    assert "Company 1" in text and "Company 2" not in text  # the near miss is page only
+    assert all(table.rows[i]["status"] == "sent" for i in "12")
+    assert set(table.rows["day:2026-01-01"]["cards"]) == {"1", "2"}
+    assert store.load()[0] == {"1", "2", jobs[0].fingerprint, jobs[1].fingerprint}
 
 
-def test_unclear_send_failure_keeps_the_claim(make_job):
+def test_if_the_email_fails_the_jobs_are_on_the_page_and_not_repeated(make_job):
     table = FakeTable()
 
     def crash(*_):
         raise TimeoutError
 
     with pytest.raises(TimeoutError):
-        deliver([make_job()], JobStore(table), crash, NOW)
-    assert table.rows["1"]["status"] == "sending"
+        deliver([make_job()], [], JobStore(table), crash, URL, NOW)
+    assert table.rows["1"]["status"] == "sending" and "1" in JobStore(table).load()[0]
+    assert "1" in table.rows["day:2026-01-01"]["cards"]
 
 
-@pytest.mark.parametrize("status, rows_left", [(400, 0), (500, 1)])
-def test_only_a_clear_rejection_releases_the_claim(make_job, status, rows_left):
+def test_nothing_new_sends_nothing_but_records_the_run():
     table = FakeTable()
-    with pytest.raises((ses.EmailRejected, ClientError)):
-        deliver([make_job()], JobStore(table),
-                lambda *m: ses.send(FakeSes(status), "a@x.com", "b@x.com", *m), NOW)
-    assert len(table.rows) == rows_left
+    assert deliver([], [], JobStore(table), lambda *_: pytest.fail("sent"), URL, NOW) == 0
+    assert list(table.rows) == ["page"] and table.rows["page"]["ran_at"] == NOW.isoformat()
 
 
-def test_nothing_to_send_sends_nothing():
-    assert deliver([], JobStore(FakeTable()), lambda *_: pytest.fail("sent"), NOW) == 0
+def test_the_page_code_stays_the_same():
+    store = JobStore(FakeTable())
+    first = store.finish_run(NOW)
+    assert len(first) >= 32 and store.finish_run(NOW) == first
 
 
-def test_email_contents(make_job):
-    job = make_job(title="<b>Engineer</b>", url='https://example.com/"x')
-    job.matched, job.notes = ["software role"], ["Degree requirement not listed"]
-    text = render.text([job], NOW)
-    for expected in (job.company, "Seattle, WA", "Added to list 1 day ago, original posting date unknown", "software role",
-                     "Degree requirement not listed", job.url):
-        assert expected in text
-    assert "Application:" not in text
-    job.original_date = date(2025, 12, 23)
-    job.url = "https://acme.wd1.myworkdayjobs.com/job/1"
-    text = render.text([job], NOW)
-    assert "Posted 9 days ago" in text and "Added to list" not in text
-    assert "Application: Workday, usually long (account needed)" in text
-    job.url = 'https://example.com/"x'
-    job.miles = 0
-    assert "Seattle, WA (in your area)" in render.text([job], NOW)
-    job.miles = 43
-    assert "Seattle, WA (about 43 miles away)" in render.text([job], NOW)
-    html = render.html([job], NOW)
-    assert "<b>" not in html and '/"x' not in html
+def test_email_escapes_job_text(make_job):
+    job = make_job(title="<b>Engineer</b>")
+    assert "<b>" not in render.html([job], URL)
+
+
+def test_card_facts(make_job):
+    job = make_job(url="https://acme.wd1.myworkdayjobs.com/job/1", workplace="in person")
+    job.matched, job.notes = ["software role"], ["Level not stated", "Visa not stated"]
+    card = render.card(job, NOW, 0)
+    assert (card["posted"], card["posted_known"]) == ("2025-12-31", False)
+    assert card["application"] == "Workday, usually long (account needed)"
+    assert card["matched"] == "software role" and "Level" in card["notes"]
+    job.original_date, job.miles = date(2025, 12, 23), 43
+    job.review = Review("entry", "hybrid", "strong", "Fits.", "Go", "v", "Python", "$90,000")
+    card = render.card(job, NOW, 0)
+    assert (card["posted"], card["posted_known"]) == ("2025-12-23", True)
+    assert card["where"] == "Seattle, WA (about 43 miles away)"
+    assert (card["workplace"], card["pay"], card["requires"]) == ("hybrid", "$90,000", "Python")
+    assert card["notes"] == "Visa not stated"  # Claude read the level, so no title guess
+
+
+def test_remote_jobs_are_labelled_and_miles_refer_to_an_office(make_job):
+    job = make_job(locations=["Remote in USA", "NYC"])
+    job.miles = 1500
+    card = render.card(job, NOW, 0)
+    assert card["workplace"] == "remote"
+    assert "(closest office is about 1500 miles away)" in card["where"]
+    for place in ("NYC", "Remote in Canada"):
+        card = render.card(make_job(locations=[place]), NOW, 0)
+        assert card["workplace"] == "hybrid or in person not stated"
+
+
+def test_long_location_lists_are_shortened(make_job):
+    card = render.card(make_job(locations=list("abcdef")), NOW, 0)
+    assert card["where"] == "a; b; c; d; and 2 more"
+
+
+def test_preview_sends_and_claims_nothing(monkeypatch, make_config, make_job):
+    import boto3
+
+    import config
+    import main
+    from fetch import boards, simplify
+
+    table = FakeTable()
+    cfg = make_config()
+    monkeypatch.setenv("TABLE_NAME", "jobs")
+    monkeypatch.setattr(boto3, "resource",
+                        lambda name: type("R", (), {"Table": lambda self, n: table})())
+    monkeypatch.setattr(config, "load", lambda path: replace(cfg, claude_model=""))
+    monkeypatch.setattr(ses, "make_client", lambda: pytest.fail("made an email client"))
+    monkeypatch.setattr(simplify, "fetch", lambda: [make_job()])
+    monkeypatch.setattr(boards, "fetch", lambda companies, screen: boards.Result())
+    monkeypatch.setattr(main, "choose", lambda *args: ([make_job()], []))
+    assert "Company 1" in main.handler({"preview": True}, None)["preview"]
+    assert table.rows == {}

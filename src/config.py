@@ -31,6 +31,7 @@ class Config:
     home: Place | None
     nearby_miles: int
     max_miles: int
+    max_far_jobs: int
     prefer: list[str]
     roles: list[str]  # includes prefer
     levels: list[str]
@@ -40,10 +41,15 @@ class Config:
     remote: str
     max_age_days: int
     max_posting_age_days: int
+    max_experience_years: int
+    min_pay: int  # yearly; 0 means no minimum
     degree: str
     graduation_year: int | None
     needs_sponsorship: bool
     muted_companies: list[str]
+    claude_model: str  # empty means Claude is not used
+    max_reviews: int
+    profile: str
 
 
 def read_raw(path: Path) -> dict:
@@ -62,6 +68,7 @@ def load(path: Path) -> Config:
 def parse(raw: dict) -> Config:
     try:
         email, tune, prefs = raw["email"], raw["tune"], raw["preferences"]
+        claude = raw["claude"]
         prefer = _words(tune["prefer"])
         time = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(email["send_time"]))
         if not time:
@@ -76,6 +83,7 @@ def parse(raw: dict) -> Config:
             home=parse_wanted(str(tune["home"])) if tune["home"] else None,
             nearby_miles=int(tune["nearby_miles"]),
             max_miles=int(tune["max_miles"]),
+            max_far_jobs=int(tune["max_far_jobs"]),
             prefer=prefer,
             # Preferring a role also means being open to it.
             roles=list(dict.fromkeys(prefer + _words(tune["roles"]))),
@@ -86,10 +94,15 @@ def parse(raw: dict) -> Config:
             remote=prefs["remote"],
             max_age_days=int(prefs["max_age_days"]),
             max_posting_age_days=int(prefs["max_posting_age_days"]),
+            max_experience_years=int(prefs["max_experience_years"]),
+            min_pay=int(prefs["min_pay"] or 0),
             degree=prefs["degree"],
             graduation_year=prefs["graduation_year"],
             needs_sponsorship=bool(prefs["needs_sponsorship"]),
             muted_companies=_words(prefs["muted_companies"]),
+            claude_model=claude["model"] or "",
+            max_reviews=int(claude["max_reviews"]),
+            profile=claude["profile"] or "",
         )
     except KeyError as e:
         raise ConfigError(f"missing setting: {e}") from e
@@ -109,6 +122,12 @@ def parse(raw: dict) -> Config:
                           "if yours is not found, use a larger one nearby")
     if not 0 <= config.nearby_miles <= config.max_miles:
         raise ConfigError("nearby_miles cannot be more than max_miles")
+    if config.max_far_jobs < 0 or config.max_experience_years < 0:
+        raise ConfigError("max_far_jobs and max_experience_years cannot be negative")
+    if config.min_pay and config.min_pay < 15_000:
+        raise ConfigError("min_pay is yearly, such as 60000; leave it blank for no minimum")
+    if config.claude_model and (not config.profile.strip() or config.max_reviews < 1):
+        raise ConfigError("Claude needs a profile and max_reviews of 1 or more")
     if config.remote not in ("include", "only", "exclude"):
         raise ConfigError("remote must be include, only or exclude")
     if config.degree not in DEGREES:

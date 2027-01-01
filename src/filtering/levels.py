@@ -9,7 +9,8 @@ LEVELS = {
               "graduate", "early career"],
     "mid": ["mid level"],
     "senior": ["senior", "sr"],
-    "lead": ["staff", "principal", "lead", "director"],
+    "lead": ["staff", "principal", "lead", "director", "architect", "engineering manager",
+             "manager engineering", "manager software", "head of", "vice president", "vp"],
 }
 NUMBERS = {"0": "entry", "1": "entry", "i": "entry", "2": "mid", "ii": "mid",
            "3": "senior", "iii": "senior", "4": "senior", "iv": "senior",

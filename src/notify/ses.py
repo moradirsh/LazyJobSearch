@@ -1,9 +1,4 @@
 """Sends the email through Amazon SES."""
-from botocore.exceptions import ClientError
-
-
-class EmailRejected(RuntimeError):
-    """SES definitely did not accept the message, so it is safe to try again later."""
 
 
 def make_client():
@@ -19,14 +14,9 @@ def send(client, sender: str, recipient: str, subject: str, text: str, html: str
     def part(data: str) -> dict:
         return {"Data": data, "Charset": "UTF-8"}
 
-    try:
-        client.send_email(
-            FromEmailAddress=sender,
-            Destination={"ToAddresses": [recipient]},
-            Content={"Simple": {"Subject": part(subject),
-                                "Body": {"Text": part(text), "Html": part(html)}}},
-        )
-    except ClientError as e:
-        if 400 <= e.response["ResponseMetadata"]["HTTPStatusCode"] < 500:
-            raise EmailRejected(e.response["Error"]["Code"]) from e
-        raise  # a server error is unclear, so treat it as possibly sent
+    client.send_email(
+        FromEmailAddress=sender,
+        Destination={"ToAddresses": [recipient]},
+        Content={"Simple": {"Subject": part(subject),
+                            "Body": {"Text": part(text), "Html": part(html)}}},
+    )

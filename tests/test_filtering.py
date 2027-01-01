@@ -72,6 +72,11 @@ def test_roles_and_keywords():
     ("Springfield", "US", "include", None),
     ("Remote in USA", "Seattle, WA", "include", True),
     ("Remote in Canada", "US", "include", False),
+    ("Toronto, ON, CA", "US", "include", False),
+    ("Berlin, DE", "US", "include", False),
+    ("Bengaluru", "US", "include", False),
+    ("Dover, DE", "US", "include", True),
+    ("Irvine, California, United States", "CA", "include", True),
     ("Remote", "US", "include", None),
     ("Remote in USA", "US", "exclude", False),
     ("Austin, TX", "US", "only", False),
@@ -93,6 +98,8 @@ def test_locations(place, wanted, remote, expected):
     ("Software Engineering Internship", {"intern"}),
     ("Member of Technical Staff", set()),
     ("Senior Member of Technical Staff", {"senior"}),
+    ("Software Engineering Manager", {"lead"}),
+    ("Product Manager", set()),
 ])
 def test_levels(title, expected):
     assert levels_in(title) == expected

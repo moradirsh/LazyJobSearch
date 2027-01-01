@@ -1,5 +1,6 @@
-# Local tools only. The Lambda itself needs nothing beyond the standard
-# library and boto3, which AWS already provides in the Python runtime.
+# For your computer. The Lambda gets only requirements-lambda.txt, plus boto3,
+# which AWS already provides.
+-r requirements-lambda.txt
 pyyaml
 boto3
 pytest

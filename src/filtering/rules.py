@@ -10,8 +10,16 @@ from datetime import datetime, timedelta
 from config import DEGREES, Config
 from filtering import locations
 from filtering.levels import levels_in
+from filtering.pay import top_yearly
 from filtering.roles import contains, match_title
 from models import Job
+
+# An amount counts as a requirement if it has a plus or a range ("3+ years",
+# "3-5 years building APIs") or is followed by "experience" ("3 years of experience").
+YEARS = re.compile(
+    r"\b(\d{1,2})\s*(?:"
+    r"(?:\+|(?:-|–|to)\s*\d{1,2}\s*\+?)\s*(?:years?|yrs?)\b"
+    r"|(?:years?|yrs?)\b[^.;\n]{0,80}?\bexperience)", re.IGNORECASE)
 
 
 def closed(job: Job, cfg: Config, now: datetime) -> bool:
@@ -19,6 +27,8 @@ def closed(job: Job, cfg: Config, now: datetime) -> bool:
 
 
 def too_old(job: Job, cfg: Config, now: datetime) -> bool:
+    if job.original_date:
+        return (now.date() - job.original_date).days > cfg.max_posting_age_days
     return now - job.date_posted > timedelta(days=cfg.max_age_days)
 
 
@@ -74,6 +84,14 @@ def no_sponsorship(job: Job, cfg: Config, now: datetime) -> bool:
     return False
 
 
+def too_much_experience(job: Job, cfg: Config, now: datetime) -> bool:
+    """Only when every amount of experience mentioned is above the limit."""
+    if "entry" in levels_in(job.title):
+        return False
+    years = [int(n) for n in YEARS.findall(job.plain_description)]
+    return bool(years) and min(years) > cfg.max_experience_years
+
+
 def check_graduation_year(job: Job, cfg: Config, now: datetime) -> bool:
     """Only flags. A year in a title may be a start date, so it never drops."""
     years = re.findall(r"\b20[2-3]\d\b", job.title)
@@ -84,7 +102,21 @@ def check_graduation_year(job: Job, cfg: Config, now: datetime) -> bool:
 
 # Order matters only for the counts: a job is counted under the first rule it fails.
 RULES = [closed, too_old, muted_company, excluded_title, wrong_level, wrong_role, wrong_location,
-         degree_too_high, no_sponsorship, check_graduation_year]
+         degree_too_high, no_sponsorship, too_much_experience, check_graduation_year]
+
+
+def suits(job: Job, cfg: Config) -> bool:
+    """After Claude's review: false if it is a weak fit, clearly the wrong level or underpaid."""
+    if job.review is None:
+        return True
+    return (job.review.fit != "weak" and job.review.level in (*cfg.levels, "unclear")
+            and not underpaid(job, cfg))
+
+
+def underpaid(job: Job, cfg: Config) -> bool:
+    """Only when even the top of the stated range is below the minimum."""
+    top = top_yearly(job.review.pay) if job.review else None
+    return top is not None and top < cfg.min_pay
 
 
 def apply_rules(jobs: list[Job], cfg: Config, now: datetime) -> tuple[list[Job], Counter]:

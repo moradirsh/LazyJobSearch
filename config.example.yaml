@@ -12,6 +12,7 @@ tune:
   home: ""                     # e.g. "Austin, TX"; blank ignores distance
   nearby_miles: 50             # straight-line miles, so driving is longer
   max_miles: 300               # then the rest of your state and remote, then everywhere
+  max_far_jobs: 2              # most jobs per email from "everywhere else"; needs home
   prefer: []                   # roles to show first, e.g. [devops]
 
   # What gets in. Built-in roles: software, backend, frontend, fullstack, mobile,
@@ -33,7 +34,22 @@ preferences:
 
   max_age_days: 14             # days since it was added to the source list
   max_posting_age_days: 21     # days since the company posted it, when that is known
+  max_experience_years: 2      # drops jobs whose description asks for more
+  min_pay:                     # yearly; drops jobs whose stated top pay is lower; blank = off
   degree: bachelor             # associate, bachelor, master or phd
   graduation_year: null        # e.g. 2026; flags titles naming another year
   needs_sponsorship: false     # true drops jobs that say they do not sponsor
   muted_companies: []
+
+# Claude reads the top job descriptions, drops poor fits and explains the rest.
+# The API key is never stored here. See README.md.
+claude:
+  model: claude-haiku-5-5      # blank turns Claude off
+  max_reviews: 40              # most jobs read per day, which limits the cost
+  # Sent to Claude with each job. Skills and background only: no name, email,
+  # phone or employer names.
+  profile: |
+    Computer science graduate (2026) with one internship in web development.
+    Skills: Python, JavaScript, React, SQL.
+    Projects: a recipe app with a REST API; a weather dashboard.
+    Looking for: entry-level software roles.

@@ -12,9 +12,23 @@ wa washington,wv west virginia,wi wisconsin,wy wyoming,pr puerto rico"""
 STATES = dict(item.strip().split(" ", 1) for item in _STATES.split(","))
 STATE_CODES = {name: code for code, name in STATES.items()} | {code: code for code in STATES}
 COUNTRIES = {"us": "us", "usa": "us", "united states": "us", "united states of america": "us",
-             "canada": "canada", "uk": "uk", "united kingdom": "uk"}
+             "canada": "canada", "uk": "uk", "united kingdom": "uk", "india": "india",
+             "germany": "germany", "ireland": "ireland", "france": "france",
+             "israel": "israel", "singapore": "singapore", "australia": "australia"}
+PROVINCES = {"on", "bc", "qc", "ab", "ontario", "british columbia", "quebec", "alberta"}
+# Company boards often give only the city.
+FOREIGN = {"toronto": "canada", "vancouver": "canada", "montreal": "canada", "london": "uk",
+           "munich": "germany", "berlin": "germany", "dublin": "ireland", "paris": "france",
+           "bangalore": "india", "bengaluru": "india", "hyderabad": "india", "pune": "india",
+           "mumbai": "india", "chennai": "india", "gurgaon": "india", "tel aviv": "israel",
+           "sydney": "australia", "tokyo": "japan", "amsterdam": "netherlands",
+           "warsaw": "poland", "mexico city": "mexico", "sao paulo": "brazil"}
 # "LA" alone is Los Angeles in the listings. "Monroe, LA" is still Louisiana.
-NICKNAMES = {"la": "los angeles, ca", "nyc": "new york, ny", "sf": "san francisco, ca",
+NICKNAMES = {"san francisco": "san francisco, ca", "los angeles": "los angeles, ca",
+             "san francisco bay area": "san francisco, ca", "bay area": "san francisco, ca",
+             "san diego": "san diego, ca", "seattle": "seattle, wa", "boston": "boston, ma",
+             "chicago": "chicago, il", "austin": "austin, tx", "new york city": "new york, ny",
+             "la": "los angeles, ca", "nyc": "new york, ny", "sf": "san francisco, ca",
              "washington dc": "washington, dc", "washington d.c.": "washington, dc",
              # Neighborhoods, and a city the Census lists under its formal name
              "northridge, la": "los angeles, ca", "canoga park, la": "los angeles, ca",
@@ -31,6 +45,11 @@ class Place:
     country: str | None = None
     remote: bool = False
 
+    @property
+    def us_remote(self) -> bool:
+        """Remote, and not clearly in another country."""
+        return self.remote and self.country in (None, "us")
+
 
 def parse(text: str) -> Place:
     text = " ".join(text.lower().split())
@@ -42,6 +61,11 @@ def parse(text: str) -> Place:
     parts = [p.strip() for p in NICKNAMES.get(text, text).split(",") if p.strip()]
     if not parts:
         return Place()
+    # Two-letter codes clash: "Toronto, ON, CA" is Canada and "Berlin, DE" is Germany.
+    if parts[-1] == "ca" and len(parts) > 1 and parts[-2] in PROVINCES:
+        return Place(parts[0], None, "canada")
+    if parts[0] in FOREIGN and (len(parts) == 1 or parts[-1] in ("de", "in")):
+        return Place(parts[0], None, FOREIGN[parts[0]])
     country = COUNTRIES.get(parts[-1])
     if country:
         parts.pop()
